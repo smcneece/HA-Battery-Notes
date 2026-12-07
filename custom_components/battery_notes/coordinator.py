@@ -67,6 +67,7 @@ from .const import (
     DEFAULT_BATTERY_LOW_THRESHOLD,
     DOMAIN,
     EVENT_BATTERY_INCREASED,
+    EVENT_BATTERY_REPLACED,
     EVENT_BATTERY_THRESHOLD,
     LAST_REPLACED,
     LAST_REPORTED,
@@ -97,6 +98,7 @@ class BatteryNotesDomainConfig:
     round_battery: bool = False
     default_battery_increased_threshold: int = DEFAULT_BATTERY_INCREASE_THRESHOLD
     default_battery_low_threshold: int = DEFAULT_BATTERY_LOW_THRESHOLD
+    auto_replace_battery: bool = False
     library_last_update: datetime | None = None
     skip_library_download: bool = False
     user_library: str = ""
@@ -310,6 +312,10 @@ class BatteryNotesSubentryCoordinator(DataUpdateCoordinator[None]):
                 )
                 return False
 
+            ir.async_delete_issue(
+                self.hass, DOMAIN, missing_device_issue_id(self.subentry.subentry_id)
+            )
+
             self.device_id = entity.device_id
             device_class = entity.device_class or entity.original_device_class
             unit_of_measurement = self._source_unit_of_measurement(entity)
@@ -387,6 +393,11 @@ class BatteryNotesSubentryCoordinator(DataUpdateCoordinator[None]):
                     if self.subentry
                     else device_entry.name_by_user or device_entry.name or ""
                 )
+                ir.async_delete_issue(
+                    self.hass,
+                    DOMAIN,
+                    missing_device_issue_id(self.subentry.subentry_id),
+                )
             else:
                 self.device_name = self.subentry.title
 
@@ -425,6 +436,23 @@ class BatteryNotesSubentryCoordinator(DataUpdateCoordinator[None]):
         if state := self.hass.states.get(entity.entity_id):
             return state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
         return None
+
+    def _auto_replace_battery(self, *, notify_listeners: bool = False) -> None:
+        """Record and raise events for an automatic battery replacement when enabled."""
+        if not self.config_entry.runtime_data.domain_config.auto_replace_battery:
+            return
+
+        self.last_replaced = dt_util.utcnow()
+        if notify_listeners:
+            self.async_set_updated_data(None)
+
+        self.hass.bus.async_fire(EVENT_BATTERY_REPLACED, self.event_data())
+
+        _LOGGER.debug(
+            "Entity/Device %s battery replaced on %s",
+            self.source_entity_id or self.device_id,
+            str(self.last_replaced),
+        )
 
     @property
     def unique_id(self) -> str:
@@ -501,6 +529,7 @@ class BatteryNotesSubentryCoordinator(DataUpdateCoordinator[None]):
                     STATE_UNKNOWN,
                 ]
             ):
+                self._auto_replace_battery(notify_listeners=True)
                 self.hass.bus.async_fire(
                     EVENT_BATTERY_INCREASED,
                     self.battery_level_event_data(100, 0),
@@ -546,6 +575,7 @@ class BatteryNotesSubentryCoordinator(DataUpdateCoordinator[None]):
                     STATE_UNKNOWN,
                 ]
             ):
+                self._auto_replace_battery()
                 self.hass.bus.async_fire(
                     EVENT_BATTERY_INCREASED,
                     self.battery_level_event_data(100, 0),
@@ -602,9 +632,13 @@ class BatteryNotesSubentryCoordinator(DataUpdateCoordinator[None]):
                 )
 
             # Battery increased event
-            if float(value) >= (
-                float(self._previous_battery_level) + self.battery_increased_threshold
+            level = float(value)
+            previous_level = float(self._previous_battery_level)
+            if (
+                level > previous_level
+                and level >= previous_level + self.battery_increased_threshold
             ):
+                self._auto_replace_battery()
                 self.hass.bus.async_fire(
                     EVENT_BATTERY_INCREASED,
                     self.battery_level_event_data(

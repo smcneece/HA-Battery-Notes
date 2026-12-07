@@ -9,6 +9,7 @@ import pytest
 from custom_components.battery_notes import DISCOVERY_DELAY
 from custom_components.battery_notes.const import (
     CONF_ADVANCED_SETTINGS,
+    CONF_AUTO_REPLACE_BATTERY,
     CONF_DEFAULT_BATTERY_INCREASE_THRESHOLD,
     CONF_DEFAULT_BATTERY_LOW_THRESHOLD,
     CONF_ENABLE_AUTODISCOVERY,
@@ -48,6 +49,7 @@ CUSTOM_OPTIONS = {
     CONF_ROUND_BATTERY: True,
     CONF_DEFAULT_BATTERY_LOW_THRESHOLD: 15,
     CONF_DEFAULT_BATTERY_INCREASE_THRESHOLD: 30,
+    CONF_AUTO_REPLACE_BATTERY: True,
     CONF_ADVANCED_SETTINGS: {
         CONF_ENABLE_AUTODISCOVERY: False,
         CONF_ENABLE_REPLACED: False,
@@ -60,11 +62,11 @@ CUSTOM_OPTIONS = {
 async def test_unsupported_ha_version(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Test setup rejects Home Assistant versions below 2026.9."""
-    with patch("custom_components.battery_notes.HA_VERSION", "2026.8.9"):
+    """Test setup rejects Home Assistant versions below 2026.10."""
+    with patch("custom_components.battery_notes.HA_VERSION", "2026.9.4"):
         assert not await async_setup_component(hass, DOMAIN, {})
 
-    assert "requires at least Home Assistant version 2026.9.0" in caplog.text
+    assert "requires at least Home Assistant version 2026.10.0" in caplog.text
 
 
 @pytest.fixture
